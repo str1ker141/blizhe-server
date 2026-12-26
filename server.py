@@ -7,12 +7,14 @@ import base64
 app = Flask(__name__)
 CORS(app, resources={r"/*": {"origins": "*"}})
 
+
 @app.after_request
 def after_request(response):
     response.headers.add('Access-Control-Allow-Origin', '*')
     response.headers.add('Access-Control-Allow-Headers', 'Content-Type,Authorization')
     response.headers.add('Access-Control-Allow-Methods', 'GET,PUT,POST,DELETE,OPTIONS')
     return response
+
 
 USERS_FILE = "users.json"
 AVATAR_DIR = "avatars"
@@ -50,6 +52,7 @@ def register():
     user_id = str(data.get("user_id") or "")
     username = (data.get("username") or "").strip().lower()
     bot_nick = (data.get("botNick") or "").strip().replace("@", "")
+    bio = (data.get("bio") or "").strip()[:160]
     avatar = data.get("avatar")
 
     if not user_id or not username or not bot_nick:
@@ -78,6 +81,7 @@ def register():
     users[user_id] = {
         "username": username,
         "botNick": bot_nick,
+        "bio": bio,
         "avatar": avatar_path,
     }
     save_users(users)
