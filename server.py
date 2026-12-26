@@ -3,6 +3,7 @@ from flask_cors import CORS
 import json
 import os
 import base64
+import requests
 
 app = Flask(__name__)
 CORS(app, resources={r"/*": {"origins": "*"}})
@@ -18,6 +19,9 @@ def after_request(response):
 
 USERS_FILE = "users.json"
 AVATAR_DIR = "avatars"
+
+FTAI_KEY = os.environ.get("FTAI_KEY", "")
+FTAI_URL = "https://api.freetheai.org/v1/chat/completions"
 
 
 def load_users():
@@ -35,17 +39,7 @@ def save_users(users):
         json.dump(users, f, ensure_ascii=False, indent=2)
 
 
-@app.route("/api/check-username", methods=["POST"])
-def check_username():
-    data = request.get_json() or {}
-    username = (data.get("username") or "").strip().lower()
-    if not username:
-        return jsonify({"free": False, "error": "empty"}), 400
-    users = load_users()
-    taken = any(u.get("username") == username for u in users.values())
-    return jsonify({"free": not taken})
-
-
+# ===== ПРОФИЛЬ =====
 @app.route("/api/register", methods=["POST"])
 def register():
     data = request.get_json() or {}
@@ -83,6 +77,8 @@ def register():
         "botNick": bot_nick,
         "bio": bio,
         "avatar": avatar_path,
+        "pair": users.get(user_id, {}).get("pair", {}),
+        "photos": users.get(user_id, {}).get("photos", []),
     }
     save_users(users)
     return jsonify({"ok": True, "profile": users[user_id]})
@@ -95,6 +91,93 @@ def get_profile(user_id):
     if not profile:
         return jsonify({"ok": False, "error": "not_found"}), 404
     return jsonify({"ok": True, "profile": profile})
+
+
+# ===== АНКЕТА ПАРЫ =====
+@app.route("/api/pair/<user_id>", methods=["GET", "POST"])
+def pair(user_id):
+    users = load_users()
+    user = users.get(str(user_id))
+    if not user:
+        return jsonify({"ok": False, "error": "not_found"}), 404
+
+    if request.method == "GET":
+        return jsonify({"ok": True, "pair": user.get("pair", {})})
+
+    data = request.get_json() or {}
+    user["pair"] = {
+        "duration": (data.get("duration") or "").strip(),
+        "movies": (data.get("movies") or "").strip(),
+        "games": (data.get("games") or "").strip(),
+    }
+    users[str(user_id)] = user
+    save_users(users)
+    return jsonify({"ok": True, "pair": user["pair"]})
+
+
+# ===== ФОТО =====
+@app.route("/api/photos/<user_id>", methods=["GET", "POST"])
+def photos(user_id):
+    users = load_users()
+    user = users.get(str(user_id))
+    if not user:
+        return jsonify({"ok": False, "error": "not_found"}), 404
+
+    if request.method == "GET":
+        return jsonify({"ok": True, "photos": user.get("photos", [])})
+
+    data = request.get_json() or {}
+    photos_list = data.get("photos") or []
+    if not isinstance(photos_list, list):
+        return jsonify({"ok": False, "error": "bad_request"}), 400
+
+    user["photos"] = photos_list
+    users[str(user_id)] = user
+    save_users(users)
+    return jsonify({"ok": True})
+
+
+# ===== ИИ-АГЕНТ (FreeTheAI) =====
+@app.route("/api/agent", methods=["POST"])
+def agent():
+    data = request.get_json() or {}
+    message = (data.get("message") or "").strip()
+    if not message:
+        return jsonify({"ok": False, "error": "empty"}), 400
+
+    if not FTAI_KEY:
+        return jsonify({"ok": False, "error": "no_api_key"}), 500
+
+    system_prompt = (
+        "Ты — любовный куратор. Ты помогаешь парам сближаться: "
+        "даёшь советы, задаёшь тёплые вопросы, предлагаешь идеи для свиданий. "
+        "Отвечай тепло, с эмпатией, но без лишней воды. "
+        "Если пользователь спрашивает «во что поиграть» — скажи, что подберёшь игры, "
+        "и предложи выбрать жанр: Кооп, Соревновательные, Головоломки, Сюжетные, Хорроры."
+    )
+
+    try:
+        resp = requests.post(
+            FTAI_URL,
+            headers={
+                "Authorization": f"Bearer {FTAI_KEY}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": "fta/dog/",
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": message},
+                ],
+                "web_search_options": {},
+            },
+            timeout=30,
+        )
+        result = resp.json()
+        reply = result["choices"][0]["message"]["content"]
+        return jsonify({"ok": True, "reply": reply})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
 
 
 @app.route("/avatars/<path:filename>")
