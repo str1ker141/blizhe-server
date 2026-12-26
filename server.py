@@ -3,6 +3,7 @@ from flask_cors import CORS
 import json
 import os
 import base64
+import asyncio
 import requests
 
 app = Flask(__name__)
@@ -137,7 +138,32 @@ def photos(user_id):
     return jsonify({"ok": True})
 
 
-# ===== ИИ-АГЕНТ (OpenRouter) =====
+# ===== ARGUS (поиск в интернете, бесплатно, без ключей) =====
+def argus_search(query, max_results=5):
+    """Синхронная обёртка над async Argus."""
+    async def _search():
+        from argus.broker.router import create_broker
+        from argus.models import SearchQuery, SearchMode
+        broker = create_broker()
+        response = await broker.search(
+            SearchQuery(query=query, mode=SearchMode.DISCOVERY, max_results=max_results)
+        )
+        results = []
+        for r in response.results:
+            results.append({
+                "title": getattr(r, "title", ""),
+                "url": getattr(r, "url", ""),
+                "snippet": getattr(r, "snippet", ""),
+            })
+        return results
+
+    try:
+        return asyncio.run(_search())
+    except Exception as e:
+        return [{"error": str(e)}]
+
+
+# ===== ИИ-АГЕНТ (Argus + OpenRouter) =====
 @app.route("/api/agent", methods=["POST"])
 def agent():
     data = request.get_json() or {}
@@ -148,11 +174,37 @@ def agent():
     if not OPENROUTER_KEY:
         return jsonify({"ok": False, "error": "no_api_key"}), 500
 
+    lower = message.lower().strip()
+    search_context = ""
+
+    # Команды → сначала поиск в интернете через Argus
+    search_queries = {
+        "/movies": "лучшие фильмы для пар смотреть вместе",
+        "/games": "лучшие игры для пар играть вместе",
+        "/questions": "вопросы для сближения пар отношения",
+        "/date": "идеи для свидания пар",
+        "фильмы": "лучшие фильмы для пар смотреть вместе",
+        "игры": "лучшие игры для пар играть вместе",
+        "вопросы": "вопросы для сближения пар отношения",
+        "свидание": "идеи для свидания пар",
+    }
+
+    if lower in search_queries:
+        results = argus_search(search_queries[lower], max_results=5)
+        if results and "error" not in results[0]:
+            search_context = "\n\nВот что нашлось в интернете:\n" + "\n".join(
+                f"- {r['title']}: {r['snippet']} ({r['url']})"
+                for r in results
+            )
+
     system_prompt = (
-        "Ты — любовный куратор. Ты помогаешь парам сближаться: "
-        "даёшь советы, задаёшь тёплые вопросы, предлагаешь идеи для свиданий. "
-        "Отвечай тепло, с эмпатией, но без лишней воды."
+        "Ты — любовный куратор. Ты помогаешь парам сближаться. "
+        "Отвечай тепло, с эмпатией. "
+        "Если в сообщении есть результаты поиска из интернета — используй их, "
+        "чтобы дать актуальный и полезный ответ со ссылками."
     )
+
+    user_message = message + search_context
 
     try:
         resp = requests.post(
@@ -167,10 +219,10 @@ def agent():
                 "model": "openrouter/free",
                 "messages": [
                     {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": message},
+                    {"role": "user", "content": user_message},
                 ],
             },
-            timeout=30,
+            timeout=60,
         )
         result = resp.json()
         reply = result["choices"][0]["message"]["content"]
