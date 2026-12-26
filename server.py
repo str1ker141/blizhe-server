@@ -138,9 +138,8 @@ def photos(user_id):
     return jsonify({"ok": True})
 
 
-# ===== ARGUS (поиск в интернете, бесплатно, без ключей) =====
+# ===== ARGUS (поиск в интернете) =====
 def argus_search(query, max_results=5):
-    """Синхронная обёртка над async Argus."""
     async def _search():
         from argus.broker.router import create_broker
         from argus.models import SearchQuery, SearchMode
@@ -177,7 +176,6 @@ def agent():
     lower = message.lower().strip()
     search_context = ""
 
-    # Команды → сначала поиск в интернете через Argus
     search_queries = {
         "/movies": "лучшие фильмы для пар смотреть вместе",
         "/games": "лучшие игры для пар играть вместе",
@@ -198,10 +196,10 @@ def agent():
             )
 
     system_prompt = (
-        "Ты — любовный куратор. Ты помогаешь парам сближаться. "
-        "Отвечай тепло, с эмпатией. "
-        "Если в сообщении есть результаты поиска из интернета — используй их, "
-        "чтобы дать актуальный и полезный ответ со ссылками."
+        "Ты — любовный куратор. Отвечай кратко и по делу: "
+        "максимум 4–6 предложений, без вступлений, без воды. "
+        "Если пользователь просит список (фильмы, игры, вопросы) — дай 6–7 пунктов, не больше. "
+        "Пиши только суть."
     )
 
     user_message = message + search_context
