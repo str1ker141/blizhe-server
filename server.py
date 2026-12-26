@@ -20,8 +20,8 @@ def after_request(response):
 USERS_FILE = "users.json"
 AVATAR_DIR = "avatars"
 
-FTAI_KEY = os.environ.get("FTAI_KEY", "")
-FTAI_URL = "https://api.freetheai.org/v1/chat/completions"
+OPENROUTER_KEY = os.environ.get("OPENROUTER_API_KEY", "")
+OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 
 
 def load_users():
@@ -137,7 +137,7 @@ def photos(user_id):
     return jsonify({"ok": True})
 
 
-# ===== ИИ-АГЕНТ (FreeTheAI) =====
+# ===== ИИ-АГЕНТ (OpenRouter) =====
 @app.route("/api/agent", methods=["POST"])
 def agent():
     data = request.get_json() or {}
@@ -145,31 +145,30 @@ def agent():
     if not message:
         return jsonify({"ok": False, "error": "empty"}), 400
 
-    if not FTAI_KEY:
+    if not OPENROUTER_KEY:
         return jsonify({"ok": False, "error": "no_api_key"}), 500
 
     system_prompt = (
         "Ты — любовный куратор. Ты помогаешь парам сближаться: "
         "даёшь советы, задаёшь тёплые вопросы, предлагаешь идеи для свиданий. "
-        "Отвечай тепло, с эмпатией, но без лишней воды. "
-        "Если пользователь спрашивает «во что поиграть» — скажи, что подберёшь игры, "
-        "и предложи выбрать жанр: Кооп, Соревновательные, Головоломки, Сюжетные, Хорроры."
+        "Отвечай тепло, с эмпатией, но без лишней воды."
     )
 
     try:
         resp = requests.post(
-            FTAI_URL,
+            OPENROUTER_URL,
             headers={
-                "Authorization": f"Bearer {FTAI_KEY}",
+                "Authorization": f"Bearer {OPENROUTER_KEY}",
                 "Content-Type": "application/json",
+                "HTTP-Referer": "https://blizhe-server.onrender.com",
+                "X-OpenRouter-Title": "Blizhe",
             },
             json={
-                "model": "fta/dog/",
+                "model": "openrouter/free",
                 "messages": [
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": message},
                 ],
-                "web_search_options": {},
             },
             timeout=30,
         )
